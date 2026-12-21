@@ -47,6 +47,34 @@ const unknownCircleRecord = {
   type: "internal",
 };
 
+const EMPTY_ATTACHMENT = "00000000";
+
+//picker sections for slots that accept several kinds of items
+const pickerGroupNames = {
+  genericWeapon: "Weapons",
+  namedWeapon: "Named Weapons",
+  genericShield: "Shields",
+  namedShield: "Named Shields",
+  genericArmor: "Armor",
+  namedArmor: "Named Armor",
+  genericHelmet: "Helmets",
+  namedHelmet: "Named Helmets",
+  attachment: "Armor Attachments",
+  shield: "Nets & Throwables",
+  quiver: "Ammunition",
+  trinket: "Accessories",
+  consumable: "Consumables",
+  provisions: "Provisions",
+  monsterloot: "Beast Loot",
+  treasure: "Treasure",
+  commodity: "Trade Goods",
+  paint: "Paint",
+  questitem: "Quest Items",
+};
+
+//company resources in the order they are stored in the save
+const resourceNames = ["money", "ammo", "tools", "medicine"];
+
 const VERBOSE_PARSE_LOG = false;
 let parseLogBuffer = [];
 
@@ -56,6 +84,72 @@ function itemSlotName(slot) {
 
 function getCircleRecord(hex) {
   return hexDictionary.get(hex) || unknownCircleRecord;
+}
+
+function isItemHex(hex) {
+  let record = hexDictionary.get(hex);
+  return !!record && record.type in blank && hex !== EMPTY_ATTACHMENT;
+}
+
+//bags only hold weapons, shields, ammunition and consumables
+function isBagItem(record) {
+  return (
+    ["weapon", "shield", "consumable"].includes(record.slot) ||
+    record.subType === "ammo"
+  );
+}
+
+function getPickerGroup(record) {
+  let key = record.type;
+  if (key === "auxiliary") key = record.slot || record.subType;
+  return pickerGroupNames[key] || "Miscellaneous";
+}
+
+//hex.css already lists every look of an item as [data-hex][data-icon] rules
+let iconVariants;
+
+function loadIconVariants() {
+  let css = fs.readFileSync(path.join(__dirname, "..", "hex.css"), "utf8");
+  let hexFirst = /\[data-hex="(\w{8})"\]\[data-icon="(\d+)"\]/g;
+  let iconFirst = /\[data-icon="(\d+)"\]\[data-hex="(\w{8})"\]/g;
+  let variants = new Map();
+  let add = (hex, icon) => {
+    if (!variants.has(hex)) variants.set(hex, new Set());
+    variants.get(hex).add(icon);
+  };
+
+  for (let [, hex, icon] of css.matchAll(hexFirst)) add(hex, parseInt(icon));
+  for (let [, icon, hex] of css.matchAll(iconFirst)) add(hex, parseInt(icon));
+
+  //looks that hex.css can only tell apart by icon number
+  for (let [hex, record] of hexDictionary)
+    if (record.variants) for (let icon of record.variants) add(hex, icon);
+
+  for (let [hex, icons] of variants)
+    variants.set(
+      hex,
+      [...icons].sort((a, b) => a - b),
+    );
+
+  return variants;
+}
+
+function getIconVariants(hex) {
+  if (!iconVariants) iconVariants = loadIconVariants();
+  return iconVariants.get(hex) || [];
+}
+
+//[1, 2, 3, 7] => "1–3, 7"
+function formatRanges(numbers) {
+  let ranges = [];
+  for (let number of numbers) {
+    let last = ranges[ranges.length - 1];
+    if (last && last[1] === number - 1) last[1] = number;
+    else ranges.push([number, number]);
+  }
+  return ranges
+    .map(([from, to]) => (from === to ? from : from + "–" + to))
+    .join(", ");
 }
 
 function getParseLogPath() {
@@ -336,8 +430,7 @@ const blank = {
     id: "76B57B86",
     type: "attachment",
     slot: "attachment",
-    durability: 0,
-    fatigue: 0,
+    icon: 0,
   },
 };
 
@@ -971,6 +1064,8 @@ class battleBrother extends Entity {
       this["talent" + talent[i].name] = this.readBytes(this.talentPoints);
     }
 
+    this.snapshot = this.serialize();
+
     //this.printDebug()
   }
 
@@ -1118,6 +1213,53 @@ class Stash extends Entity {
       Forge[item.type](this, item);
       this.inventory.assign(i, item);
     }
+
+    if (this.error) return;
+
+    this.readResources();
+    this.snapshot = this.serialize();
+  }
+
+  //company details are stored right after the stash and end with resources
+  readResources() {
+    let start = this.readOffset;
+    let resources = [];
+
+    this.readOffset += 8; //campaign ID
+    this.readBytes("string"); //company name
+    this.readBytes("string"); //banner
+    this.readOffset += 12; //banner ID, look, difficulty settings
+    let scenario = this.readBytes("string");
+    this.readBytes("string"); //map seed
+
+    let companyHex = getSubstring(
+      saveData,
+      this.offset + start,
+      this.readOffset - start,
+    );
+
+    if (
+      scenario.startsWith("scenario.") &&
+      this.offset + this.readOffset + 32 <= saveData.length
+    )
+      for (let name of resourceNames) {
+        let hex = this.readBytes(4);
+        let value = Buffer.from(hex, "hex").readFloatLE(0);
+        resources.push({ name, hex, value: +value.toFixed(2) });
+      }
+
+    if (
+      !resources.length ||
+      !resources.every(({ value }) => value >= 0 && value < 1e8)
+    ) {
+      this.readOffset = start;
+      logParseIssue("Company resources were not recognized.");
+      return;
+    }
+
+    this.companyHex = companyHex;
+    this.resources = resources;
+    for (let { name, value } of resources) this[name] = value;
   }
 
   serialize() {
@@ -1131,6 +1273,13 @@ class Stash extends Entity {
       else stashHex += Meltdown[item.type](item);
     }
 
+    if (this.resources) {
+      stashHex += this.companyHex;
+      for (let { name, hex, value } of this.resources)
+        stashHex +=
+          this[name] === value ? hex : toBytes(this[name], "writeFloatLE");
+    }
+
     return stashHex;
   }
 }
@@ -1140,6 +1289,7 @@ class Interface {
     this.brotherArray = [];
     this.currentBrother;
     this.filepath;
+    this.loadedPath; //the file saveData came from, and the only one we write to
     this.brotherCount;
     this.writing = false;
 
@@ -1184,14 +1334,11 @@ class Interface {
       ),
     );
 
-    this.tabMap.set(
-      "stash-save-button",
-      this.tabMap.get("stash-page").querySelector("input[type='button']"),
-    );
 
     this.saveLocation = document.getElementById("save-location");
     this.saveField = document.getElementById("save-inputs");
-    this.parseButton = document.getElementById("parse-file");
+    this.saveButton = document.getElementById("save-file");
+    this.stashInputs = document.querySelectorAll('[data-bind^="stash."]');
     this.loadButton = document.getElementById("load-file");
     this.loadButton.addEventListener("click", (e) => {
       e.preventDefault();
@@ -1233,8 +1380,26 @@ class Interface {
 
     this.filepath = filePaths[0];
     this.saveLocation.value = this.filepath;
-    // if you want to parse immediately:
-    // this.loadData(this.filepath);
+    this.loadData(this.filepath);
+  }
+
+  //returns false when there was nothing to close
+  closeTopOverlay() {
+    for (var i = this.overlays.length - 1; i >= 0; i--)
+      if (this.overlays[i].classList.contains("active")) {
+        this.closeOverlay(this.overlays[i]);
+        return true;
+      }
+    return false;
+  }
+
+  closeOverlay(overlay) {
+    if (overlay.id === "item-editor" && this.inventory.cSlot) {
+      this.populateSlot(this.inventory.cSlot, this.inventory.cItem);
+      this.inventory.cSlot = this.inventory.cItem = null;
+    }
+    overlay.classList.remove("active");
+    this.hideTooltip();
   }
 
   displayWarning(caption, warning) {
@@ -1309,8 +1474,11 @@ class Interface {
       this.populateSlot(slot, item);
     }
 
-    page.querySelector("input[data-bind*='capacity']").value =
-      this.stash.capacity;
+    for (let input of this.stashInputs) {
+      let value = this.stash[input.dataset.bind.split(".")[1]];
+      input.value = value === undefined ? "" : value;
+      input.disabled = value === undefined;
+    }
   }
 
   clearDataset(element) {
@@ -1333,7 +1501,10 @@ class Interface {
       //stash page clear
       let stashPage = this.tabMap.get("stash-page");
       stashPage.children[0].innerHTML = "";
-      stashPage.querySelector("input[data-bind*='capacity']").value = "";
+      for (let input of this.stashInputs) {
+        input.value = "";
+        input.disabled = true;
+      }
     }
 
     this.traitField.innerHTML = "";
@@ -1428,44 +1599,61 @@ class Interface {
     if (target.value < min && target.value !== "") target.value = min;
   }
 
-  populatePicker(slot, origin) {
+  //options: slot limits the list to one slot type, otherwise items are listed
+  //in titled groups; bag limits it to bag items; current is scrolled to
+  populatePicker(origin, { slot, bag, current } = {}) {
     let picker = this.overlays.namedItem("item-picker").children[0];
-    let oldType;
-    let newType;
+    let groups = new Map();
 
-    let itemList = picker.children;
-
-    while (itemList.length) {
-      itemList[0].remove();
-    }
+    picker.innerHTML = "";
 
     for (let [id, record] of hexDictionary) {
-      if (slot !== undefined && record.slot !== slot) continue;
+      if (slot !== undefined) {
+        if (record.slot !== slot) continue;
+      } else if (!isItemHex(id) || (bag && !isBagItem(record))) continue;
 
       let item = document.createElement("div");
       item.className = "slot";
       item.dataset.hex = id;
-      item.dataset.slot = slot;
+      if (record.slot) item.dataset.slot = record.slot;
       item.dataset.type = record.type;
       item.dataset.subType = record.subType;
       item.dataset.icon = record.icon ? record.icon : 1;
       item.dataset.iconSet = record.iconSet ? record.iconSet : "";
       item.dataset.house = 5;
 
-      newType = record.type;
+      let group = slot === undefined ? getPickerGroup(record) : record.type;
+      if (!groups.has(group)) groups.set(group, []);
+      groups.get(group).push(item);
+    }
 
-      if (newType !== oldType && oldType) {
+    let names = [...groups.keys()];
+    if (slot === undefined) {
+      let order = [...Object.values(pickerGroupNames), "Miscellaneous"];
+      names.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    }
+
+    let currentRecord = hexDictionary.get(current);
+    let currentTitle;
+
+    names.forEach((name, index) => {
+      if (slot === undefined) {
+        let title = document.createElement("h2");
+        title.textContent = name;
+        picker.appendChild(title);
+        if (currentRecord && getPickerGroup(currentRecord) === name)
+          currentTitle = title;
+      } else if (index) {
         picker.appendChild(document.createElement("br"));
         picker.appendChild(document.createElement("br"));
       }
 
-      picker.appendChild(item);
-
-      oldType = record.type;
-    }
+      for (let item of groups.get(name)) picker.appendChild(item);
+    });
 
     picker.parentElement.dataset.origin = origin;
     picker.parentElement.classList.add("active");
+    picker.scrollTop = currentTitle ? currentTitle.offsetTop : 0;
   }
 
   processSelectElement(select) {
@@ -1520,17 +1708,24 @@ class Interface {
   }
 
   loadData(filepath) {
+    if (this.writing) return;
+
     if (!filepath)
       return this.displayWarning(
         "Seriously?",
         "You forgot the file path, genius.",
       );
 
+    //forget the previous save, so its data can't end up in another file
     this.clearValues(true);
+    this.currentBrother = undefined;
+    this.stash = undefined;
+    this.brotherArray.length = 0;
+    this.loadedPath = undefined;
 
-    fs.readFile(this.filepath, "hex", (err, data) => {
+    fs.readFile(filepath, "hex", (err, data) => {
       if (err) {
-        logParseIssue("Unable to read save file | path: " + this.filepath, err);
+        logParseIssue("Unable to read save file | path: " + filepath, err);
         this.displayWarning(
           "You broke something.",
           "The file ain't there, chum. Watcha gunna do 'bout it?",
@@ -1538,13 +1733,14 @@ class Interface {
         return;
       }
       saveData = data;
+      this.loadedPath = filepath;
       try {
         resetParseLog();
-        logParseIssue("Starting parse | path: " + this.filepath);
+        logParseIssue("Starting parse | path: " + filepath);
         this.startParsing();
         flushParseLog();
       } catch (error) {
-        logParseIssue("Parse failed | path: " + this.filepath, error);
+        logParseIssue("Parse failed | path: " + filepath, error);
         flushParseLog();
         this.displayWarning(
           "Parse failed",
@@ -1557,6 +1753,7 @@ class Interface {
   startParsing() {
     sigOffsets.length = 0;
     this.brotherArray.length = 0;
+    this.stash = undefined;
 
     let re = /000000000000007D2C10000000000000D4C4A7E9000100000102000000/gi;
     let result = re.exec(saveData);
@@ -1601,7 +1798,6 @@ class Interface {
 
   populateItemEditor() {
     let item = this.inventory.cItem;
-    let slot = this.inventory.cSlot;
     let record = hexDictionary.get(item.id);
 
     this.inventory.type.textContent = item.id
@@ -1616,6 +1812,14 @@ class Interface {
       input.value = "";
       label.classList.remove("active");
 
+      if (this.isFieldHidden(binding[1], item)) continue;
+
+      if (binding[1] === "icon" || binding[1] === "attachmentIcon")
+        label.firstElementChild.textContent =
+          (binding[1] === "icon" ? "Item Icon (" : " — Icon (") +
+          formatRanges(this.getFieldVariants(binding[1], item)) +
+          "):";
+
       if (value !== undefined || binding[1] === "id") {
         if (input.tagName === "SELECT") this.selectOption(input, value);
         else if (binding[1] === "attachment")
@@ -1628,41 +1832,125 @@ class Interface {
       }
     }
 
-    if ((record && record.slot) || slot.id)
-      //show picker when possible
-      this.inventory.pickerButton.classList.add("active");
-    else this.inventory.pickerButton.classList.remove("active");
-
     this.inventory.editor.classList.add("active");
   }
 
-  writeSaveData(entity, fragment = "") {
+  getFieldVariants(field, item) {
+    return getIconVariants(field === "icon" ? item.id : item.attachment);
+  }
+
+  //fields that would have no effect in game
+  isFieldHidden(field, item) {
+    if (field === "durability")
+      return item.type === "auxiliary" || item.type === "attachment";
+    //the save has an ammo value for every weapon, but few of them use it
+    if (field === "ammo") return hexDictionary.get(item.id)?.ammo === undefined;
+    if (field === "icon" || field === "attachmentIcon")
+      return this.getFieldVariants(field, item).length < 2;
+    return false;
+  }
+
+  //save every brother and the stash, but only touch the ones that were edited
+  saveChanges() {
     if (this.writing) return;
 
-    if (entity === undefined)
+    if (!this.loadedPath)
       return this.displayWarning(
         "Logic Hurdle",
-        "No brother selected, nothing to save!",
+        "No save loaded, nothing to save!",
       );
 
-    if (entity.error)
+    //an open item editor would keep pointing to the data from before the save
+    while (this.closeTopOverlay());
+
+    let entities = [...this.brotherArray];
+    if (this.stash && !this.stash.error) entities.push(this.stash);
+
+    let changes = [];
+    try {
+      for (let entity of entities) {
+        let fragment = entity.serialize();
+        if (fragment !== entity.snapshot) changes.push({ entity, fragment });
+      }
+    } catch (error) {
+      logParseIssue("Unable to serialize changes", error);
+      flushParseLog();
       return this.displayWarning(
-        "Faulty Stash",
-        "Stash parsing was unsuccessful earlier, saving was aborted.",
+        "Saving failed",
+        "Nothing was written. Details are in " + getParseLogPath(),
       );
+    }
 
+    if (!changes.length)
+      return this.displayWarning("Nothing to save", "No changes were made.");
+
+    this.writeChanges(
+      changes,
+      "Changes to " +
+        changes.map(({ entity }) => entity.name).join(", ") +
+        " applied.",
+    );
+  }
+
+  //swap the selected brother for one read from a hex string, in memory only
+  replaceBrother(hex) {
+    let index = this.brotherArray.indexOf(this.currentBrother);
+    let original = this.currentBrother;
+    let currentSave = saveData;
+    let brother;
+
+    try {
+      saveData = hex; //entities always read from here
+      brother = new battleBrother(0, index);
+      if (brother.readOffset !== hex.length)
+        throw new Error("Character hex has an unexpected length.");
+    } catch (error) {
+      logParseIssue("Unable to read character hex", error);
+      return this.displayWarning(
+        "Invalid Hex",
+        "This is not a complete character, nothing was replaced.",
+      );
+    } finally {
+      saveData = currentSave;
+    }
+
+    //it takes the place of the original in the save
+    brother.offset = original.offset;
+    brother.readOffset = original.readOffset;
+    brother.snapshot = original.snapshot;
+
+    this.brotherArray[index] = brother;
+    this.currentBrother = brother;
+    this.clearValues();
+    this.populateButtons();
+    this.fillValues(brother);
+  }
+
+  writeChanges(changes, message) {
     this.writing = true;
 
-    if (!fragment) fragment = entity.serialize();
+    //going backwards keeps the remaining offsets valid
+    changes.sort((a, b) => b.entity.offset - a.entity.offset);
 
-    let data = saveData.slice(0, entity.offset);
-    data += fragment.toLowerCase();
-    data += saveData.slice(entity.offset + entity.readOffset);
+    let data = saveData;
+    for (let { entity, fragment } of changes)
+      data =
+        data.slice(0, entity.offset) +
+        fragment.toLowerCase() +
+        data.slice(entity.offset + entity.readOffset);
 
     let dataBuffer = Buffer.from(data, "hex");
 
-    fs.writeFile(this.filepath, dataBuffer, (err) => {
-      if (err) throw err;
+    fs.writeFile(this.loadedPath, dataBuffer, (err) => {
+      if (err) {
+        this.writing = false;
+        logParseIssue("Unable to write save | path: " + this.loadedPath, err);
+        flushParseLog();
+        return this.displayWarning(
+          "Saving failed",
+          "The save could not be written: " + err.message,
+        );
+      }
 
       saveData = data;
 
@@ -1672,18 +1960,18 @@ class Interface {
 
       if (this.currentBrother) {
         index = this.brotherArray.indexOf(this.currentBrother);
-        this.currentBrother = "";
+        this.currentBrother = undefined;
       }
 
       try {
         resetParseLog();
-        logParseIssue("Starting parse after save | path: " + this.filepath);
+        logParseIssue("Starting parse after save | path: " + this.loadedPath);
         this.startParsing();
         flushParseLog();
       } catch (error) {
         this.writing = false;
         logParseIssue(
-          "Parse after save failed | path: " + this.filepath,
+          "Parse after save failed | path: " + this.loadedPath,
           error,
         );
         flushParseLog();
@@ -1700,12 +1988,7 @@ class Interface {
       }
 
       this.writing = false;
-      this.displayWarning(
-        "Saving done!",
-        "Changes to " +
-          entity.name +
-          " applied. All other changes were discarded.",
-      );
+      this.displayWarning("Saving done!", message);
     });
   }
 
@@ -1794,29 +2077,35 @@ class Interface {
       input.value = value.replace(/[^a-f0-9]/gi, "");
     if (value.length < 8) return;
     if (input.value.length > 8) input.value = value.slice(0, 8);
-    if (!hexDictionary.has(value))
+    if (!isItemHex(value))
       return this.displayWarning(
         "Invalid ID",
         "No such item exists in hex dictionary.",
       );
 
-    //type migration
+    let slotIndex = Math.min(6, this.inventory.cSlot.dataset.pos);
+
     if (
-      ((item.isEmpty || recordNew.type !== recordOld.type) &&
-        blank[recordNew.type]) ||
-      recordNew.type === "namedWeapon"
-    ) {
+      item.origin === "brother" &&
+      (slotIndex === 6
+        ? !isBagItem(recordNew)
+        : recordNew.slot !== SlotNames[slotIndex])
+    )
+      return this.displayWarning(
+        "Type Mismatch",
+        "This item type is not accepted in current slot.",
+      );
+
+    //type migration
+    let migrated =
+      item.isEmpty ||
+      recordNew.type !== recordOld.type ||
+      recordNew.type === "namedWeapon";
+
+    if (migrated) {
       let slot;
 
       if (item.origin === "brother") {
-        let slotIndex = Math.min(6, this.inventory.cSlot.dataset.pos);
-
-        if (recordNew.slot !== SlotNames[slotIndex] && slotIndex !== 6)
-          return this.displayWarning(
-            "Type Mismatch",
-            "This item type is not accepted in current slot.",
-          );
-
         if (item.isEmpty) this.currentBrother.inventory.items++;
 
         slot = item.slot || slotIndex;
@@ -1833,7 +2122,27 @@ class Interface {
     let newType = recordNew.subType;
 
     if (oldType !== newType) {
-      if (newType === "provisions") item.expiry = 9999999999;
+      //a migrated item was rebuilt from scratch and has no leftovers
+      if (!migrated) {
+        if (oldType === "provisions") {
+          delete item.amount;
+          delete item.expiry;
+          delete item.bought;
+        }
+        if (oldType === "nobleShield" || oldType === "nobleArmor")
+          delete item.house;
+        if (oldType === "masterworkBow" || oldType === "canine")
+          delete item.name;
+        if (oldType === "davkul") delete item.description;
+        if (oldType === "ammo") delete item.ammo;
+        if (oldType === "commodity") delete item.bought;
+      }
+
+      if (newType === "provisions") {
+        item.amount = 25;
+        item.expiry = 9999999999;
+        item.bought = 0;
+      }
       if (newType === "nobleShield" || newType === "nobleArmor") item.house = 1;
       if (newType === "masterworkBow") item.name = "Masterwork Bow";
       if (newType === "canine") item.name = "Battle Canine";
@@ -1844,14 +2153,6 @@ class Interface {
           "It shall never break, but instead keep regrowing its scarred skin on the spot.";
       if (newType === "ammo") item.ammo = 0;
       if (newType === "commodity") item.bought = 0;
-
-      if (oldType === "provisions") delete item.expiry;
-      if (oldType === "nobleShield" || oldType === "nobleArmor")
-        delete item.house;
-      if (oldType === "masterworkBow" || oldType === "canine") delete item.name;
-      if (oldType === "davkul") delete item.description;
-      if (oldType === "ammo") delete item.ammo;
-      if (oldType === "commodity") delete item.bought;
     }
 
     //clear attachment
@@ -1866,6 +2167,14 @@ class Interface {
     for (let property in recordNew)
       if (item[property] !== undefined && property !== "slot")
         item[property] = recordNew[property];
+
+    if (item.ammo !== undefined && recordNew.ammo === undefined) item.ammo = 0;
+
+    //don't carry over an icon number the new item doesn't have
+    if (recordNew.icon === undefined) {
+      let variants = getIconVariants(value);
+      if (!variants.includes(item.icon)) item.icon = variants[0] || 0;
+    }
 
     if (ItemValueRandomizer[item.type]) ItemValueRandomizer[item.type](item);
 
@@ -1944,7 +2253,7 @@ class Interface {
     }
 
     if (binding[0] === "stash") {
-      this.stash[binding[1]] = value;
+      if (this.stash) this.stash[binding[1]] = value;
       return;
     }
 
@@ -1988,6 +2297,12 @@ class Interface {
     //item editor bindings
     if (binding[0] === "item") {
       let item = this.inventory.cItem;
+
+      if (
+        (binding[1] === "icon" || binding[1] === "attachmentIcon") &&
+        !this.getFieldVariants(binding[1], item).includes(value)
+      )
+        return;
 
       if (item.type === "namedArmor") {
         if (binding[1] === "fatigue") {
@@ -2182,16 +2497,18 @@ class Interface {
       }
     });
 
-    //parse button
-    this.parseButton.addEventListener("click", (event) => {
-      this.loadData(this.filepath);
+    //save button
+    this.saveButton.addEventListener("click", (event) => {
+      this.saveChanges();
+    });
+
+    //a path typed or pasted by hand
+    this.saveLocation.addEventListener("change", (event) => {
+      if (this.filepath) this.loadData(this.filepath);
     });
 
     //save-input buttons
     this.saveField.addEventListener("click", (event) => {
-      if (event.target.id === "save-character")
-        this.writeSaveData(this.currentBrother);
-
       if (event.target.id === "copy-character") {
         this.saveField.children[0].value = "";
         let input = document.createElement("textarea");
@@ -2213,23 +2530,18 @@ class Interface {
 
       if (event.target.id === "replace-character") {
         let hex = this.saveField.children[0].value;
-        if (!hex || this.currentBrother === undefined || hex.length < 400)
+        if (!hex || !this.currentBrother || hex.length < 400)
           return;
 
         this.saveField.children[0].value = "";
-        hex = hex.replace(/\[.+\]\s|\s/gi, "");
-        this.writeSaveData(this.currentBrother, hex);
+        hex = hex.replace(/\[.+\]|\s/gi, "");
+        this.replaceBrother(hex);
       }
     });
 
     //stash click
     this.tabMap.get("stash-page").addEventListener("click", (event) => {
-      if (event.target.id === "save-stash") {
-        this.writeSaveData(this.stash);
-        return;
-      }
-
-      if (!event.target.classList.contains("slot") || this.stash.error) return;
+      if (!event.target.classList.contains("slot") || !this.stash) return;
 
       let pos = event.target.dataset.pos;
       this.inventory.cItem = this.stash.inventory.list[pos];
@@ -2253,20 +2565,20 @@ class Interface {
 
     //item ID picker
     this.inventory.pickerButton.addEventListener("click", (event) => {
-      let slotType;
       let slot = this.inventory.cSlot;
       let item = this.inventory.cItem;
-      let record = hexDictionary.get(item.id);
 
-      if (slot.id || (record && record.slot)) slotType = slot.id || record.slot;
-      else return;
-
-      this.populatePicker(slotType, "item-picker");
+      //only equipment slots have an id, and it's the name of their slot type
+      this.populatePicker("item-picker", {
+        slot: slot.id || undefined,
+        bag: item.origin === "brother",
+        current: item.id,
+      });
     });
 
     //attachment picker
     this.inventory.attachmentButton.addEventListener("click", (event) => {
-      this.populatePicker("attachment", "attachment-picker");
+      this.populatePicker("attachment-picker", { slot: "attachment" });
     });
 
     //item picker click
@@ -2314,17 +2626,11 @@ class Interface {
     //hotkeys and whatnot
     document.addEventListener("keydown", async (event) => {
       if (event.key === "Escape") {
-        for (var i = this.overlays.length - 1; i >= 0; i--) {
-          if (this.overlays[i].classList.contains("active")) {
-            if (this.overlays[i].id === "item-editor") {
-              this.populateSlot(this.inventory.cSlot, this.inventory.cItem);
-              this.inventory.cSlot = this.inventory.cItem = null;
-            }
-            this.overlays[i].classList.remove("active");
-            return;
-          }
-        }
+        if (this.closeTopOverlay()) return;
       }
+
+      if (event.key === "F1")
+        this.overlays.namedItem("help").classList.add("active");
 
       // ignore if any modifier other than Ctrl is down
       if (!event.ctrlKey || event.altKey || event.shiftKey || event.metaKey)
@@ -2339,10 +2645,26 @@ class Interface {
         this.loadData(this.filepath);
 
       if ((event.key === "s" || event.key === "S") && event.ctrlKey)
-        this.writeSaveData(this.currentBrother);
+        this.saveChanges();
+    });
 
-      if (event.key === "F1")
-        this.overlays.namedItem("help").classList.add("active");
+    //right click closes the topmost overlay
+    document.addEventListener("contextmenu", (event) => {
+      if (this.closeTopOverlay()) event.preventDefault();
+    });
+
+    //so does a click outside of its window; the press has to start there too,
+    //otherwise selecting text and releasing outside would close it
+    let pressTarget;
+    document.addEventListener("mousedown", (event) => {
+      pressTarget = event.target;
+    });
+    document.addEventListener("click", (event) => {
+      if (
+        event.target.classList.contains("overlay") &&
+        event.target === pressTarget
+      )
+        this.closeOverlay(event.target);
     });
 
     //fookin' tooltips, mate
@@ -2362,6 +2684,14 @@ class Interface {
     //watch inputs, adjust their value, pass it to relevant variable
     document.addEventListener("input", (event) => {
       this.handleInput(event);
+    });
+
+    //icon numbers the item doesn't have are ignored, show the actual one
+    document.addEventListener("change", (event) => {
+      let field = (event.target.dataset.bind || "").replace("item.", "");
+      if (field !== "icon" && field !== "attachmentIcon") return;
+      if (this.inventory.cItem)
+        event.target.value = this.inventory.cItem[field];
     });
   }
 }

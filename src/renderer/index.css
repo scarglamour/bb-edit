@@ -333,7 +333,7 @@ div#pouches {
 #stash-page .container {
   overflow-y: scroll;
   height: 100%;
-  height: calc(100% - 36px);
+  height: calc(100% - 68px);
   margin-bottom: 9px;
 }
 
@@ -353,17 +353,32 @@ div#pouches {
 }
 
 #stash-page label {
-  width: 80%;
+  width: 100%;
   display: inline-block;
   text-align: right;
 }
 
-#stash-page input[type="button"] {
-  width: 20%;
-}
-
 #stash-page label input {
   width: 30px;
+}
+
+#stash-page #stash-resources {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+#stash-page #stash-resources label {
+  width: auto;
+}
+
+#stash-page #stash-resources input {
+  width: 48px;
+  text-align: center;
+}
+
+#stash-page #stash-resources input[data-bind="stash.money"] {
+  width: 80px;
 }
 
 div[data-attachment]::before {
@@ -399,7 +414,7 @@ input#save-location {
   width: 600px;
 }
 
-input#parse-file {
+input#save-file {
   width: 68px;
   vertical-align: bottom;
 }
@@ -916,6 +931,24 @@ input.fill-info {
   width: 50px;
 }
 
+#item-picker .slot[data-slot="consumable"],
+#item-picker .slot[data-slot="provisions"],
+#item-picker .slot[data-slot="monsterloot"],
+#item-picker .slot[data-slot="treasure"],
+#item-picker .slot[data-slot="commodity"],
+#item-picker .slot[data-slot="paint"],
+#item-picker .slot[data-slot="questitem"],
+#item-picker .slot:not([data-slot]) {
+  height: 56px;
+  width: 56px;
+}
+
+#item-picker h2 {
+  color: #ba9238;
+  font: normal 20px CinzelRegular;
+  margin: 12px 0px 6px 0px;
+}
+
 #background-list .container div,
 #trait-list .container div {
   width: 56px;
@@ -1012,9 +1045,6 @@ input.fill-info {
   color: #ce9921;
 }
 
-#picker-button {
-  display: none;
-}
 #attachment-select {
   margin-left: 6px;
   width: 300px;

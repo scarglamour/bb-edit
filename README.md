@@ -16,6 +16,7 @@
 - Add attachments (noble tabards, mantles) to armor
 - Auto-generate or byte-tweak stat potentials
 - Manage stash inventory, including custom attachments
+- Edit company gold, tools, ammunition, and healing herbs
 - Built with Electron and web technologies for cross-platform consistency
 
 ---
@@ -97,7 +98,7 @@ When a game patch adds items, backgrounds or traits, the editor needs three thin
 
 Model new dictionary entries on existing ones of the same type, because the `type` field decides how many bytes the parser reads.
 
-Color or paint variants of armor and helmets usually need no dictionary change. The variant is stored as the item's `icon` number, so a new variant only needs its picture: a `[data-slot="…"][data-icon="N"]` CSS rule plus a map entry.
+Color or paint variants of armor and helmets usually need no dictionary change. The variant is stored as the item's `icon` number, so a new variant only needs its picture: a `[data-slot="…"][data-icon="N"]` CSS rule plus a map entry. To make it selectable in the item editor, also add the number to the item's `variants` list in `dictionary.json`. Looks with their own `[data-hex="…"][data-icon="N"]` rule are picked up automatically.
 
 ### Getting hex codes for new game content
 

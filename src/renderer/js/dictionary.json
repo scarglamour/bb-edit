@@ -641,11 +641,11 @@
 
   [
     "AB80307D",
-    { "name": "Heavy Throwing Axes", "type": "genericWeapon", "slot": "weapon" }
+    { "name": "Heavy Throwing Axes", "type": "genericWeapon", "slot": "weapon", "ammo": 5 }
   ],
   [
     "71AB21D1",
-    { "name": "Heavy Javelins", "type": "genericWeapon", "slot": "weapon" }
+    { "name": "Heavy Javelins", "type": "genericWeapon", "slot": "weapon", "ammo": 5 }
   ],
 
   [
@@ -830,11 +830,11 @@
   ],
   [
     "671B0F53",
-    { "name": "Throwing Axes", "type": "genericWeapon", "slot": "weapon" }
+    { "name": "Throwing Axes", "type": "genericWeapon", "slot": "weapon", "ammo": 5 }
   ],
   [
     "3D810825",
-    { "name": "Bundle of Javelins", "type": "genericWeapon", "slot": "weapon" }
+    { "name": "Bundle of Javelins", "type": "genericWeapon", "slot": "weapon", "ammo": 5 }
   ],
   [
     "502AC62D",
@@ -854,11 +854,11 @@
   ],
   [
     "DF5E187F",
-    { "name": "Spiked Bolas", "type": "genericWeapon", "slot": "weapon" }
+    { "name": "Spiked Bolas", "type": "genericWeapon", "slot": "weapon", "ammo": 6 }
   ],
   [
     "EC329C8F",
-    { "name": "Crude Javelins", "type": "genericWeapon", "slot": "weapon" }
+    { "name": "Crude Javelins", "type": "genericWeapon", "slot": "weapon", "ammo": 5 }
   ],
 
   [
@@ -1256,7 +1256,8 @@
       "slot": "helmet",
       "durability": 40,
       "fatigue": 0,
-      "icon": 269
+      "icon": 269,
+      "variants": [269, 270, 271, 272, 273]
     }
   ],
 
@@ -1268,7 +1269,8 @@
       "slot": "helmet",
       "durability": 40,
       "fatigue": 0,
-      "icon": 268
+      "icon": 268,
+      "variants": [268, 274]
     }
   ],
 
@@ -1985,7 +1987,8 @@
       "slot": "helmet",
       "durability": 245,
       "fatigue": -20,
-      "icon": 247
+      "icon": 247,
+      "variants": [247, 248]
     }
   ],
 
@@ -2310,6 +2313,7 @@
       "durability": 20,
       "fatigue": 0,
       "icon": 12,
+      "variants": [12, 18, 19],
       "iconSet": "southern"
     }
   ],
@@ -2616,6 +2620,7 @@
       "durability": 75,
       "fatigue": -7,
       "icon": 9,
+      "variants": [8, 9, 10],
       "iconSet": "southern"
     }
   ],
@@ -3005,7 +3010,8 @@
       "slot": "body",
       "durability": 185,
       "fatigue": -18,
-      "icon": 119
+      "icon": 119,
+      "variants": [36, 119, 120, 121]
     }
   ],
 
@@ -4641,6 +4647,7 @@
       "type": "namedArmor",
       "slot": "body",
       "icon": 101,
+      "variants": [101, 127],
       "durability": 260,
       "fatigue": -32
     }
@@ -4714,6 +4721,7 @@
       "type": "namedArmor",
       "slot": "body",
       "icon": 43,
+      "variants": [43, 122, 123, 124, 125, 126],
       "durability": 320,
       "fatigue": -42
     }
@@ -4847,6 +4855,7 @@
       "type": "namedHelmet",
       "slot": "helmet",
       "icon": 49,
+      "variants": [49, 257, 258, 259, 260, 261],
       "durability": 265,
       "fatigue": -18
     }
@@ -4859,6 +4868,7 @@
       "type": "namedHelmet",
       "slot": "helmet",
       "icon": 53,
+      "variants": [53, 262, 263, 264, 265, 266],
       "durability": 280,
       "fatigue": -19
     }
@@ -5370,7 +5380,8 @@
       "name": "Quiver of Bolts",
       "type": "auxiliary",
       "subType": "ammo",
-      "slot": "quiver"
+      "slot": "quiver",
+      "ammo": 10
     }
   ],
   [
@@ -5379,7 +5390,8 @@
       "name": "Large Quiver of Bolts",
       "type": "auxiliary",
       "subType": "ammo",
-      "slot": "quiver"
+      "slot": "quiver",
+      "ammo": 14
     }
   ],
   [
@@ -5388,7 +5400,8 @@
       "name": "Quiver of Arrows",
       "type": "auxiliary",
       "subType": "ammo",
-      "slot": "quiver"
+      "slot": "quiver",
+      "ammo": 10
     }
   ],
   [
@@ -5397,7 +5410,8 @@
       "name": "Large Quiver of Arrows",
       "type": "auxiliary",
       "subType": "ammo",
-      "slot": "quiver"
+      "slot": "quiver",
+      "ammo": 14
     }
   ],
   [
@@ -5406,7 +5420,8 @@
       "name": "Powder Bag",
       "type": "auxiliary",
       "subType": "ammo",
-      "slot": "quiver"
+      "slot": "quiver",
+      "ammo": 5
     }
   ],
   [
@@ -5415,7 +5430,8 @@
       "name": "Large Powder Bag",
       "type": "auxiliary",
       "subType": "ammo",
-      "slot": "quiver"
+      "slot": "quiver",
+      "ammo": 7
     }
   ],
   [
@@ -5424,7 +5440,8 @@
       "name": "Bloodletter's Reach",
       "type": "auxiliary",
       "subType": "ammo",
-      "slot": "quiver"
+      "slot": "quiver",
+      "ammo": 10
     }
   ],
 

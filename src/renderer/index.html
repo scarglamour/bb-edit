@@ -197,7 +197,6 @@
         value="replace hex"
         data-hex="TOOL0002"
       />
-      <input type="button" id="save-character" value="save brother" />
     </div>
 
     <div id="tabs">
@@ -498,7 +497,48 @@
 
       <div class="tab" id="stash-page">
         <div class="container"></div>
-        <input type="button" id="save-stash" value="save stash" />
+        <div id="stash-resources">
+          <label
+            >Gold:
+            <input
+              type="number"
+              data-bind="stash.money"
+              data-min="0"
+              data-max="9999999"
+              data-float="true"
+              disabled
+          /></label>
+          <label
+            >Tools:
+            <input
+              type="number"
+              data-bind="stash.tools"
+              data-min="0"
+              data-max="9999"
+              data-float="true"
+              disabled
+          /></label>
+          <label
+            >Ammunition:
+            <input
+              type="number"
+              data-bind="stash.ammo"
+              data-min="0"
+              data-max="9999"
+              data-float="true"
+              disabled
+          /></label>
+          <label
+            >Healing Herbs:
+            <input
+              type="number"
+              data-bind="stash.medicine"
+              data-min="0"
+              data-max="9999"
+              data-float="true"
+              disabled
+          /></label>
+        </div>
         <label
           >Stash capacity:
           <input
@@ -515,9 +555,9 @@
         type="text"
         data-bind="gui.filepath"
         id="save-location"
-        placeholder="Press CTRL + L, choose a save, and press PARSE"
+        placeholder="Press CTRL + L and choose a save"
       />
-      <input type="button" id="parse-file" value="parse" />
+      <input type="button" id="save-file" value="save" />
       <input type="file" id="load-file" />
     </div>
 
@@ -1048,7 +1088,7 @@
         <h1>The BB-Edit Help Overlay!™</h1>
 
         <p>
-          Press CTRL + L, choose a savefile, and press PARSE<br /><br />
+          Press CTRL + L and choose a savefile, it's parsed right away<br /><br />
           If everything went well, the buttons with brothers' names and titles
           should appear below the path input. Press those to load your mercs and
           edit all kinds of stuff. But, if no mercs loaded, it means that they
@@ -1061,16 +1101,19 @@
           trait list.<br />
           To change brother's background click on first icon in the trait
           field.<br />
-          To edit an item click on it's icon in inventory field.
+          To edit an item click on it's icon in inventory field.<br />
+          Changes to all brothers and the stash are kept until you press SAVE,
+          which writes them to the savefile.
         </p>
         <ul>
           <span>Hotkeys:</span>
           <li><span>F1</span> - - open this overlay.</li>
           <li>
             <span>ESC</span> - - close topmost overlay (including this one).
+            Right click or a click outside of it works too.
           </li>
           <li><span>CTRL + L</span> - - open file selection dialog.</li>
-          <li><span>CTRL + S</span> - - save current brother.</li>
+          <li><span>CTRL + S</span> - - save all changes.</li>
         </ul>
       </div>
     </div>
