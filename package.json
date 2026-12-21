@@ -25,8 +25,8 @@
     "electron": ">=23.0.0"
   },
   "devDependencies": {
-    "electron": "^36.3.1",
-    "electron-builder": "^26.0.12",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "rcedit": "^4.0.1"
   },
   "license": "ISC",
