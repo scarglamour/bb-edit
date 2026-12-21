@@ -1376,7 +1376,7 @@ class Interface {
       properties: ["openFile"],
     });
 
-    if (canceled || filePaths.length === 0) return;
+    if (canceled || filePaths.length === 0 || !this.confirmDiscard()) return;
 
     this.filepath = filePaths[0];
     this.saveLocation.value = this.filepath;
@@ -1850,6 +1850,43 @@ class Interface {
     return false;
   }
 
+  collectChanges() {
+    let entities = [...this.brotherArray];
+    if (this.stash && !this.stash.error) entities.push(this.stash);
+
+    let changes = [];
+    for (let entity of entities) {
+      let fragment = entity.serialize();
+      if (fragment !== entity.snapshot) changes.push({ entity, fragment });
+    }
+    return changes;
+  }
+
+  hasUnsavedChanges() {
+    try {
+      return this.collectChanges().length > 0;
+    } catch (error) {
+      return true; //only an edit can make an entity impossible to serialize
+    }
+  }
+
+  //returns true when it's fine to drop the current data
+  confirmDiscard() {
+    if (!this.hasUnsavedChanges()) return true;
+
+    let choice = remote.dialog.showMessageBoxSync(remote.getCurrentWindow(), {
+      type: "warning",
+      title: "Unsaved changes",
+      message: "You have unsaved changes.",
+      detail: "Loading a save will discard them.",
+      buttons: ["Discard changes", "Keep editing"],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    });
+    return choice === 0;
+  }
+
   //save every brother and the stash, but only touch the ones that were edited
   saveChanges() {
     if (this.writing) return;
@@ -1863,15 +1900,9 @@ class Interface {
     //an open item editor would keep pointing to the data from before the save
     while (this.closeTopOverlay());
 
-    let entities = [...this.brotherArray];
-    if (this.stash && !this.stash.error) entities.push(this.stash);
-
-    let changes = [];
+    let changes;
     try {
-      for (let entity of entities) {
-        let fragment = entity.serialize();
-        if (fragment !== entity.snapshot) changes.push({ entity, fragment });
-      }
+      changes = this.collectChanges();
     } catch (error) {
       logParseIssue("Unable to serialize changes", error);
       flushParseLog();
@@ -2504,7 +2535,14 @@ class Interface {
 
     //a path typed or pasted by hand
     this.saveLocation.addEventListener("change", (event) => {
-      if (this.filepath) this.loadData(this.filepath);
+      if (!this.filepath) return;
+      if (this.confirmDiscard()) this.loadData(this.filepath);
+      else this.filepath = this.saveLocation.value = this.loadedPath;
+    });
+
+    //closing or reloading the window, main.js asks what to do
+    window.addEventListener("beforeunload", (event) => {
+      if (this.hasUnsavedChanges()) event.preventDefault();
     });
 
     //save-input buttons
@@ -2642,7 +2680,7 @@ class Interface {
       }
 
       if ((event.key === "p" || event.key === "P") && event.ctrlKey)
-        this.loadData(this.filepath);
+        if (this.confirmDiscard()) this.loadData(this.filepath);
 
       if ((event.key === "s" || event.key === "S") && event.ctrlKey)
         this.saveChanges();

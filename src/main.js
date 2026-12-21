@@ -1,6 +1,6 @@
 require("@electron/remote/main").initialize();
 
-const { app, BrowserWindow } = require("electron");
+const { app, BrowserWindow, dialog } = require("electron");
 const path = require("path");
 const url = require("url");
 const fs = require("fs");
@@ -32,6 +32,22 @@ function createWindow() {
       slashes: true,
     })
   );
+
+  // The page blocks closing and reloading while it has unsaved changes.
+  win.webContents.on("will-prevent-unload", (event) => {
+    const choice = dialog.showMessageBoxSync(win, {
+      type: "warning",
+      title: "Unsaved changes",
+      message: "You have unsaved changes.",
+      detail: "Leaving now will discard them.",
+      buttons: ["Discard changes", "Keep editing"],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    });
+    // Preventing this event lets the window unload anyway.
+    if (choice === 0) event.preventDefault();
+  });
 
   // show DEBUG
   // win.webContents.openDevTools({ mode: "bottom" });
