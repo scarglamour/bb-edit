@@ -7,6 +7,7 @@
 !/package.json
 !/package-lock.json
 !/README.md
+!/CHANGELOG.md
 
 # un-ignore the build folder and everything beneath it
 !/build/
